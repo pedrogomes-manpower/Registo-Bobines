@@ -169,6 +169,8 @@ button.x {
 }
 
 button:disabled { opacity: .6; }
+input[type=text].bad { border-color: var(--er); }
+#msg.er { padding: 10px 12px; border: 1px solid var(--er); border-radius: 10px; }
 
 #msg {
   min-height: 20px;
@@ -277,12 +279,29 @@ const ok=cfg.SUPABASE_URL&&cfg.SUPABASE_ANON_KEY&&!cfg.SUPABASE_URL.includes('SE
 const db=ok?supabase.createClient(cfg.SUPABASE_URL,cfg.SUPABASE_ANON_KEY):null;
 if(!db)$('off').hidden=false;
 
+// ==========================================
+// PREFIXOS VÁLIDOS DE MATRÍCULA
+// (Tabela_Conversão.xlsx, coluna "Prefixo")
+// Para acrescentar ou retirar um tipo de bobine, edite esta lista.
+// ==========================================
+const PREFIXOS=['A6','A07','A09','A010','A10I','A012','A12','A014','A14I','A16','A16I','A18','A20','A20I','A22','A22B','A22I','A25','A25E','A25I','138M','138B','14FR','16FR','186M','186B','206M','25LB','A25B','A25X','125M','18P','K22'];
+const MSG_MATRICULA='A matrícula introduzida não está correta, tente novamente';
+const normCode=s=>String(s||'').trim().toUpperCase();
+const matriculaOk=s=>{const c=normCode(s);return c!==''&&PREFIXOS.some(p=>c.startsWith(p))};
 const TZ='Europe/Lisbon';
 const fData=new Intl.DateTimeFormat('sv-SE',{timeZone:TZ,year:'numeric',month:'2-digit',day:'2-digit'});
 const fHora=new Intl.DateTimeFormat('sv-SE',{timeZone:TZ,hour:'2-digit',minute:'2-digit',second:'2-digit',hour12:false});
 const dh=iso=>{const d=new Date(iso);return{data:fData.format(d),hora:fHora.format(d)}};
 function msg(t,bad){const m=$('msg');m.textContent=t;m.className=bad?'er':'ok'}
 function store(k,v){try{if(v===undefined)return localStorage.getItem(k);localStorage.setItem(k,v)}catch(e){return null}}
+function clearBad(){$('code').classList.remove('bad')}
+function badCode(focus){
+$('code').classList.add('bad');msg(MSG_MATRICULA,1);
+if(navigator.vibrate)navigator.vibrate([120,60,120]);
+if(focus){$('code').focus();$('code').select()}}
+function aceitarLeitura(code){
+if(matriculaOk(code)){clearBad();$('code').value=normCode(code);msg('Código lido. Confirme e guarde.');return true}
+$('code').value='';badCode(false);return false}
 
 $('adminDetails').addEventListener('click', (e) => {
   const details = $('adminDetails');
@@ -328,7 +347,7 @@ async function scan(file){
       code=await decodeCanvas(draw(img,img.naturalWidth,img.naturalHeight,max,rot));
       if(code)break scanLoop}}catch(e){}
   URL.revokeObjectURL(url)
-  if(code){$('code').value=code;msg('Código lido. Confirme e guarde.')}
+  if(code)aceitarLeitura(code);
   else msg('Não foi possível ler. Tente outra foto, mais perto e com boa luz, ou escreva o código.',1);
 }
 
@@ -344,7 +363,7 @@ async function liveLoop(v){
   while(scanning){
     if(v.videoWidth){
       const code=await decodeCanvas(draw(v,v.videoWidth,v.videoHeight,1280,n++%3===2?1:0));
-      if(code&&scanning){stopLive();$('code').value=code;if(navigator.vibrate)navigator.vibrate(80);msg('Código lido. Confirme e guarde.');return}}
+      if(code&&scanning){stopLive();if(aceitarLeitura(code)&&navigator.vibrate)navigator.vibrate(80);return}}
     await new Promise(r=>setTimeout(r,120))}}
 function stopLive(){scanning=false;if(stream)stream.getTracks().forEach(t=>t.stop());stream=null;$('vid').srcObject=null;$('scanner').hidden=true}
 $('live').addEventListener('click',startLive);
@@ -352,6 +371,9 @@ $('stop').addEventListener('click',stopLive);
 addEventListener('pagehide',stopLive);
 $('photo').addEventListener('change',e=>{const f=e.target.files[0];if(f)scan(f);e.target.value=''});
 $('user').addEventListener('change',()=>store('u',$('user').value));
+$('code').addEventListener('input',()=>{clearBad();if($('msg').textContent===MSG_MATRICULA)msg('')});
+$('code').addEventListener('change',()=>{const v=$('code').value.trim();if(!v)return;
+if(matriculaOk(v)){clearBad();$('code').value=normCode(v)}else badCode(false)});
 
 async function loadUsers(){
   const {data,error}=await db.from('utilizadores').select('id,nome').order('nome');
@@ -385,10 +407,11 @@ $('addu').addEventListener('click',async()=>{
 });
 
 $('save').addEventListener('click',async()=>{
-  const u=$('user').value,c=$('code').value.trim();
+  const u=$('user').value,c=normCode($('code').value);
   if(!db)return msg('Configuração em falta.',1);
   if(!u)return msg('Selecione o utilizador.',1);
   if(!c)return msg('Leia ou escreva um código de barras.',1);
+  if(!matriculaOk(c))return badCode(true);
   
   $('save').disabled=true;
 
